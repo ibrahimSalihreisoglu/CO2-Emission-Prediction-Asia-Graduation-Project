@@ -108,13 +108,12 @@ sayisal = df.select_dtypes(include=[np.number]).columns.tolist()
 print(f"Veri seti: {df.shape[0]} gozlem, {df['Ulke'].nunique()} ulke, "
       f"{df['Yil'].min()}-{df['Yil'].max()} donemi")
 
-# Eksik deger kontrolu
+# Eksik deger kontrolu: hedef degiskendeki eksik gozlemler tahmin icin kullanilamaz.
+# Ozellik medyanlari, zaman bazli egitim bolumu olusturulduktan sonra yalnizca egitimden hesaplanacak.
 eksik = df.isnull().sum()
 if eksik.sum() > 0:
-    for col in sayisal:
-        if df[col].isnull().sum() > 0:
-            df[col].fillna(df[col].median(), inplace=True)
-            print(f"  '{col}' sutunundaki eksik degerler medyan ile dolduruldu.")
+    print("Eksik deger sayilari:")
+    print(eksik[eksik > 0].to_string())
 else:
     print("Eksik deger yok.")
 
@@ -392,21 +391,30 @@ plt.show()
 # 3. OYLAMA TABANLI OZELLIK SECIMI (VBFS)
 # =============================================================================
 HEDEF = 'CO2_KisiBasi_Ton'
-# Enerji tuketimi cikarildi: CO2 ile r=0.95 -> multicollinearity riski
-CIKAR = [HEDEF, 'Yil', 'Ulke', 'Enerji_Tuketimi_KWh']
+# Hedefi bilinmeyen satirlar imputasyonla doldurulmaz; modelleme disinda birakilir.
+df = df.dropna(subset=[HEDEF]).reset_index(drop=True)
 
+# Enerji tuketimi cikarildi: hedefle cok yuksek korelasyon ve olasi hedefe yakin bilgi.
+CIKAR = [HEDEF, 'Yil', 'Ulke', 'Enerji_Tuketimi_KWh']
 X = df.drop(columns=CIKAR).select_dtypes(include=[np.number])
 y = df[HEDEF].reset_index(drop=True)
 
-# Kronolojik bolme: panel veride veri sizintisini onler
+# Kronolojik bolme: panel veride gelecek yillari testte tut.
 train_mask = df['Yil'] <= 2015
-test_mask  = df['Yil'] >  2015
+test_mask  = df['Yil'] > 2015
 
-X_train_raw  = X[train_mask.values].reset_index(drop=True)
-X_test_raw   = X[test_mask.values].reset_index(drop=True)
-y_train      = y[train_mask.values].reset_index(drop=True)
-y_test       = y[test_mask.values].reset_index(drop=True)
+X_train_raw = X.loc[train_mask].reset_index(drop=True)
+X_test_raw = X.loc[test_mask].reset_index(drop=True)
+y_train = y.loc[train_mask].reset_index(drop=True)
+y_test = y.loc[test_mask].reset_index(drop=True)
 groups_train = df.loc[train_mask, 'Ulke'].reset_index(drop=True)
+
+# Eksik ozellikleri yalnizca egitim doneminin medyanlariyla doldur.
+train_medians = X_train_raw.median()
+X_train_raw = X_train_raw.fillna(train_medians)
+X_test_raw = X_test_raw.fillna(train_medians)
+if X_train_raw.isna().any().any() or X_test_raw.isna().any().any():
+    raise ValueError("Egitim medyaniyla doldurulamayan ozellikler var; veri kolonlarini kontrol edin.")
 
 # RobustScaler: medyan/IQR tabanli, aykiri degerlere dayanikli
 scaler     = RobustScaler()
@@ -518,6 +526,7 @@ RENKLER = {
 
 en_iyi_modeller = {}
 sonuclar        = []
+cv_skorlari     = {}
 gkf             = GroupKFold(n_splits=5)
 
 for isim, config in param_grids.items():
@@ -530,6 +539,8 @@ for isim, config in param_grids.items():
     )
     grid.fit(X_train_sc, y_train)
     en_iyi_modeller[isim] = grid.best_estimator_
+    # Negatif MSE CV skoru; test seti model seciminde kullanilmaz.
+    cv_skorlari[isim] = float(grid.best_score_)
 
     y_pred_train = grid.best_estimator_.predict(X_train_sc)
     y_pred_test  = grid.best_estimator_.predict(X_test_sc)
@@ -562,13 +573,12 @@ sonuc_df = pd.DataFrame(sonuclar).sort_values("RMSE").reset_index(drop=True)
 print("\nModel karsilastirma tablosu:")
 print(sonuc_df.to_string(index=False))
 
-# Model secimi: Gap < 0.05 (overfitting-guvenli) ve en dusuk RMSE
-guvenli = sonuc_df[sonuc_df['Gap'] < 0.05]
-if len(guvenli) > 0:
-    en_iyi_model_ismi = guvenli.sort_values("RMSE").iloc[0]["Model"]
-else:
-    en_iyi_model_ismi = sonuc_df.iloc[0]["Model"]
-    print("Hicbir model Gap<0.05 esigini gecemedi, en dusuk RMSE secildi.")
+# Model secimi yalnizca egitim donemindeki GroupKFold CV skoruna dayanir.
+# Test seti yalnizca final performans raporlamasi icindir.
+en_iyi_model_ismi = min(cv_skorlari, key=cv_skorlari.get)
+print("GroupKFold CV RMSE (model secimi):")
+for model_adi, neg_mse in sorted(cv_skorlari.items(), key=lambda item: item[1], reverse=True):
+    print(f"  {model_adi}: {np.sqrt(max(0.0, -neg_mse)):.4f}")
 
 print(f"\nKazanan model: {en_iyi_model_ismi}")
 en_iyi_model = en_iyi_modeller[en_iyi_model_ismi]
