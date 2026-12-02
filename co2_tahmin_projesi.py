@@ -935,8 +935,11 @@ for ulke in sorted(tahmin_df['Ulke'].unique()):
 # HTTP 404: sonraki modele gec
 # Ardicil ulkeler arasi 15sn bekleme (ucretsiz kota)
 
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "BURAYA_API_ANAHTARINIZI_GIRIN")
-genai.configure(api_key=GEMINI_API_KEY)
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+if GEMINI_API_KEY:
+    genai.configure(api_key=GEMINI_API_KEY)
+else:
+    print("GEMINI_API_KEY tanimli degil; LLM politika onerileri atlanacak.")
 
 BIRINCIL_MODEL = "gemini-2.5-flash"
 YEDEK_MODELLER = ["gemini-2.5-flash-lite", "gemini-flash-latest"]
@@ -980,24 +983,27 @@ Format: numarali liste, Turkce, kisa ve uygulanabilir."""
 
 
 politikalar = {}
-for ulke in sorted(ulke_listesi):
-    if ulke not in ulke_shap_ort.index:
-        continue
+if GEMINI_API_KEY:
+    for ulke in sorted(ulke_listesi):
+        if ulke not in ulke_shap_ort.index:
+            continue
 
-    ulke_shap_sirali = (ulke_shap_ort.loc[ulke, kritik_degiskenler]
-                        .sort_values(ascending=False))
-    surucu1, etki1 = ulke_shap_sirali.index[0], ulke_shap_sirali.iloc[0]
-    surucu2, etki2 = ulke_shap_sirali.index[1], ulke_shap_sirali.iloc[1]
+        ulke_shap_sirali = (ulke_shap_ort.loc[ulke, kritik_degiskenler]
+                            .sort_values(ascending=False))
+        surucu1, etki1 = ulke_shap_sirali.index[0], ulke_shap_sirali.iloc[0]
+        surucu2, etki2 = ulke_shap_sirali.index[1], ulke_shap_sirali.iloc[1]
 
-    print(f"\n{ulke}: {surucu1} ({etki1:.3f}), {surucu2} ({etki2:.3f})")
-    oneri = gemini_politika_uret(ulke, surucu1, etki1, surucu2, etki2)
+        print(f"\n{ulke}: {surucu1} ({etki1:.3f}), {surucu2} ({etki2:.3f})")
+        oneri = gemini_politika_uret(ulke, surucu1, etki1, surucu2, etki2)
 
-    politikalar[ulke] = {
-        "surucu1": surucu1, "etki1": etki1,
-        "surucu2": surucu2, "etki2": etki2,
-        "politika": oneri,
-    }
-    print(oneri)
-    time.sleep(15)
+        politikalar[ulke] = {
+            "surucu1": surucu1, "etki1": etki1,
+            "surucu2": surucu2, "etki2": etki2,
+            "politika": oneri,
+        }
+        print(oneri)
+        time.sleep(15)
+else:
+    print("API anahtari olmadigi icin politika uretimi calistirilmadi.")
 
 print("\n--- Politika uretimi tamamlandi ---")
