@@ -18,9 +18,10 @@ Predicting per capita CO2 emissions across 16 Asian countries (1990–2020) usin
 ## Methodology
 
 ### 1. Data preprocessing
-- RobustScaler normalization (median/IQR-based, robust to outliers)
-- Skewness analysis across all features
-- Environmental Kuznets Curve (EKC) quadratic term derived: [ln(GDP)]²
+- Missing feature values are imputed using training-period medians only; rows with a missing target are excluded.
+- RobustScaler is fitted on the chronological training period only.
+- Skewness analysis across all features.
+- A quadratic GDP-versus-CO₂ curve is used as an exploratory EKC visualization; it is not currently added as a model feature.
 
 ### 2. Voting-Based Feature Selection
 Three independent criteria voted on the top-K features:
@@ -31,21 +32,13 @@ Three independent criteria voted on the top-K features:
 Features selected (≥2 votes): GDP per capita, urbanization rate, renewable energy share, forest cover, total population.
 
 ### 3. Cross-validation strategy
-`GroupKFold (k=5)` — each fold holds out a different country group to prevent data leakage inherent in panel settings.
+`GroupKFold (k=5)` on the pre-2016 training period — each fold holds out country groups. Hyperparameter/model selection uses cross-validation scores; the 2016–2020 test period is reserved for final evaluation.
 
 ### 4. Models compared
 
-| Model | Test R² | RMSE | Train-Test Gap |
-|---|---|---|---|
-| CatBoost | **0.93** | **0.99** | 0.046 ✓ |
-| XGBoost | 0.88 | 1.33 | 0.091 △ |
-| LightGBM | 0.87 | 1.36 | 0.097 △ |
-| Random Forest | 0.82 | 1.59 | 0.122 ✗ |
-| Linear Regression | 0.79 | 1.72 | 0.059 △ |
-| SVR | 0.79 | 1.72 | 0.033 ✓ |
-| MLP | 0.77 | 1.81 | 0.059 △ |
+Seven regressors are evaluated: Linear Regression, Random Forest, XGBoost, LightGBM, CatBoost, SVR and MLP.
 
-> Model selection criterion: Gap < 0.05 (overfitting-safe) + lowest RMSE → **CatBoost**
+Model selection is based on the best GroupKFold cross-validation RMSE from the training period. The chronological 2016–2020 test set is used only for final reporting. The numerical benchmark from the earlier run is intentionally not presented as current: the pipeline has been corrected for preprocessing and test-set model-selection leakage and must be rerun to regenerate valid scores.
 
 ### 5. SHAP interpretability (CatBoost)
 - Global feature importance ranking
@@ -53,9 +46,9 @@ Features selected (≥2 votes): GDP per capita, urbanization rate, renewable ene
 - Country-level SHAP comparison (stacked bar chart)
 
 Key findings:
-- Renewable energy share: strongest CO2-reducing factor
-- Urbanization rate & GDP per capita: primary emission drivers
-- EKC peak at ~$27,941 GDP per capita
+- Renewable energy share: strongest feature contribution to the selected model's predictions in the reported analysis.
+- Urbanization rate & GDP per capita: prominent predictive features; SHAP describes model associations, not causal effects.
+- The exploratory quadratic fit estimated an EKC turning point near $27,941 GDP per capita in the earlier run; this estimate must be rechecked after the reproducible pipeline rerun.
 
 ### 6. LLM policy generation
 Google Gemini (`gemini-2.5-flash`) automatically generated 3-point country-specific policy recommendations based on each country's top SHAP drivers.
@@ -65,10 +58,9 @@ Google Gemini (`gemini-2.5-flash`) automatically generated 3-point country-speci
 
 ## Results summary
 
-- CatBoost achieved **R² = 0.93**, **RMSE = 0.99 t/capita** on unseen test data (2016–2020)
-- Train-Test R² gap of **0.046** confirms generalization without overfitting
-- Renewable energy is the most impactful lever for CO2 reduction across Asia
-- Country heterogeneity confirmed: single-policy approaches are insufficient for the region
+- Final test metrics will be regenerated after the leakage corrections; previous benchmark values have been withdrawn pending that rerun.
+- SHAP values are interpreted as predictive associations, not causal policy effects.
+- Country-level differences should be considered when translating model patterns into policy hypotheses.
 
 
 ---
